@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" class=""><head><script>window.livecodes = window.livecodes || {};</script><title>client notification</title><meta name="title" content="client notification"><meta name="description" content="notification bar"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="./style.css"><script src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.js" async=""></script><script type="importmap">{
+  "imports": {}
+}</script></head><body>
+
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Client Portal - Navrose Stitching Point</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .status-badge {
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-weight: 500;
+            font-size: 0.875rem;
+            white-space: nowrap;
+            display: inline-block;
+        }
+        .status-completed { background-color: #d1fae5; color: #065f46; }
+        .status-pending { background-color: #fef3c7; color: #92400e; }
+    </style>
+
+
+
+    <!-- Login Container -->
+    <div id="login-container" class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-white p-8 rounded-2xl shadow-lg">
+            <h1 class="text-2xl font-bold text-center text-gray-800 mb-2">Navrose Stitching Point</h1>
+            <h2 class="text-xl font-semibold text-center text-gray-700 mb-6">Client Portal Login</h2>
+            <form id="login-form" class="space-y-4">
+                <div>
+                    <label for="client-name" class="block text-sm font-medium text-gray-700">Your Name</label>
+                    <input type="text" id="client-name" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500" required="">
+                </div>
+                <div>
+                    <label for="client-mobile" class="block text-sm font-medium text-gray-700">Mobile Number (Password)</label>
+                    <input type="password" id="client-mobile" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500" required="">
+                </div>
+                <p id="login-error" class="text-sm text-red-600 hidden"></p>
+                <button type="submit" id="login-button" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                    Login
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- App Container (hidden by default) -->
+    <div id="app-container" class="hidden max-w-4xl mx-auto p-4 md:p-6">
+        <header class="flex justify-between items-center mb-6 pb-4 border-b">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">Welcome, <span id="user-name"></span>!</h1>
+                <p class="text-gray-500">Here's a summary of your orders and notifications.</p>
+            </div>
+            <button id="logout-button" class="px-4 py-2 bg-red-500 text-white text-sm font-medium rounded-lg hover:bg-red-600">Logout</button>
+        </header>
+
+        <main class="space-y-8">
+            <!-- Notifications Section -->
+            <section id="notifications-section">
+                <h2 class="text-xl font-semibold mb-3 text-gray-700">Notifications</h2>
+                <div id="notifications-list" class="space-y-3">
+                    <p class="text-gray-500">No new notifications.</p>
+                </div>
+            </section>
+
+            <!-- Orders Section -->
+            <section id="orders-section">
+                <h2 class="text-xl font-semibold mb-3 text-gray-700">Your Orders</h2>
+                <div id="orders-list" class="space-y-4">
+                    <p class="text-gray-500">Loading your orders...</p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+          apiKey: "AIzaSyC0_DQIiyaVQllFH4pxH1Dm3r2kFXXoOgc",
+          authDomain: "navrosetailorapp.firebaseapp.com",
+          databaseURL: "https://navrosetailorapp-default-rtdb.asia-southeast1.firebasedatabase.app",
+          projectId: "navrosetailorapp",
+          storageBucket: "navrosetailorapp.firebasestorage.app",
+          messagingSenderId: "574369461681",
+          appId: "1:574369461681:web:dbe9d417706ab0b5643990"
+        };
+
+        let db;
+        let notificationsListener = null;
+
+        const loginContainer = document.getElementById('login-container');
+        const appContainer = document.getElementById('app-container');
+        const loginForm = document.getElementById('login-form');
+        const loginError = document.getElementById('login-error');
+
+        function initializeApp() {
+            try {
+                firebase.initializeApp(firebaseConfig);
+                db = firebase.database();
+                console.log("Client Portal: Firebase Initialized");
+                checkSession();
+            } catch (e) {
+                console.error("Firebase initialization failed:", e);
+                loginError.textContent = 'Could not connect to service. Please try again later.';
+                loginError.classList.remove('hidden');
+            }
+        }
+
+        function checkSession() {
+            const user = sessionStorage.getItem('clientUser');
+            if (user) {
+                renderPortal(JSON.parse(user));
+            } else {
+                loginContainer.classList.remove('hidden');
+                appContainer.classList.add('hidden');
+            }
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const name = document.getElementById('client-name').value.trim();
+            const mobile = document.getElementById('client-mobile').value.trim();
+            loginError.classList.add('hidden');
+            
+            if (!name || !mobile) {
+                loginError.textContent = 'Please enter your name and mobile number.';
+                loginError.classList.remove('hidden');
+                return;
+            }
+
+            if (!db) {
+                loginError.textContent = 'Service is currently unavailable.';
+                loginError.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                const customersRef = db.ref('customers');
+                const snapshot = await customersRef.orderByChild('mobile').equalTo(mobile).once('value');
+                const customersData = snapshot.val();
+
+                if (!customersData) {
+                    loginError.textContent = 'Login failed: Mobile number not found.';
+                    loginError.classList.remove('hidden');
+                    return;
+                }
+
+                let matchedCustomer = null;
+                for (const key in customersData) {
+                    if (customersData[key].name.toLowerCase() === name.toLowerCase()) {
+                        matchedCustomer = customersData[key];
+                        break;
+                    }
+                }
+                
+                if (matchedCustomer) {
+                    sessionStorage.setItem('clientUser', JSON.stringify(matchedCustomer));
+                    renderPortal(matchedCustomer);
+                } else {
+                    loginError.textContent = 'Login failed: Name does not match the mobile number.';
+                    loginError.classList.remove('hidden');
+                }
+            } catch (error) {
+                console.error("Login error:", error);
+                loginError.textContent = 'An error occurred during login. Please try again.';
+                loginError.classList.remove('hidden');
+            }
+        }
+        
+        function requestNotificationPermission() {
+            if (!("Notification" in window)) {
+                console.log("This browser does not support desktop notification");
+            } else if (Notification.permission !== "denied") {
+                Notification.requestPermission().then(permission => {
+                    if (permission === "granted") {
+                        console.log("Notification permission granted.");
+                    }
+                });
+            }
+        }
+        
+        function showSystemNotification(title, body) {
+            if (Notification.permission === 'granted') {
+                // Only show notification if the tab is in the background
+                if (document.hidden) {
+                    new Notification(title, { body });
+                }
+            }
+        }
+
+        function renderPortal(customer) {
+            loginContainer.classList.add('hidden');
+            appContainer.classList.remove('hidden');
+            document.getElementById('user-name').textContent = customer.name;
+            
+            requestNotificationPermission();
+            fetchAndRenderOrders(customer.mobile);
+            listenAndRenderNotifications(customer.mobile);
+        }
+
+        async function fetchAndRenderOrders(mobile) {
+            const ordersList = document.getElementById('orders-list');
+            try {
+                const ordersRef = db.ref('orders');
+                const snapshot = await ordersRef.orderByChild('customerMobile').equalTo(mobile).once('value');
+                const ordersData = snapshot.val();
+                
+                if (!ordersData) {
+                    ordersList.innerHTML = '<p class="text-gray-500">You have no orders yet.</p>';
+                    return;
+                }
+
+                const orders = Object.values(ordersData).sort((a,b) => new Date(b.bookingDate) - new Date(a.bookingDate));
+
+                ordersList.innerHTML = orders.map(order => {
+                    const totalCharges = order.type === 'stitching' 
+                        ? (order.items || []).reduce((s, i) => s + (parseFloat(i.charges) || 0), 0)
+                        : (parseFloat(order.charges) || 0);
+                    const received = order.receivedPayment || 0;
+                    const balance = totalCharges - received;
+                    const itemsList = order.type === 'stitching' 
+                        ? (order.items || []).map(i => i.item || 'Unnamed Item').join(', ')
+                        : (order.description || 'Alteration/Repair');
+                    const pickupDate = order.type === 'stitching' ? (order.items && order.items.length > 0 ? order.items[0].pickupDate : 'N/A') : (order.pickupDate || 'N/A');
+
+                    return `
+                    <div class="bg-white p-4 sm:p-6 rounded-lg shadow-sm border">
+                        <div class="flex flex-col sm:flex-row justify-between sm:items-center border-b pb-3 mb-3">
+                            <div>
+                                <p class="font-bold text-lg text-gray-800">Order #${order.orderNumber}</p>
+                                <p class="text-sm text-gray-500">Booked on: ${new Date(order.bookingDate).toLocaleDateString()}</p>
+                            </div>
+                            <div class="mt-2 sm:mt-0">
+                                <span class="status-badge ${order.status === 'Completed' ? 'status-completed' : 'status-pending'}">${order.status || 'Pending'}</span>
+                            </div>
+                        </div>
+                        <div class="space-y-2 text-sm">
+                            <p><strong class="font-medium text-gray-600">Items:</strong> ${itemsList}</p>
+                            <p><strong class="font-medium text-gray-600">Pickup Date:</strong> ${pickupDate}</p>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 mt-4 text-center text-sm bg-gray-50 p-3 rounded-md">
+                            <div>
+                                <p class="text-gray-500">Total Bill</p>
+                                <p class="font-semibold text-base">₹${totalCharges.toFixed(2)}</p>
+                            </div>
+                            <div>
+                                <p class="text-gray-500">Paid</p>
+                                <p class="font-semibold text-green-600 text-base">₹${received.toFixed(2)}</p>
+                            </div>
+                            <div>
+                                <p class="text-gray-500">Balance</p>
+                                <p class="font-semibold text-red-600 text-base">₹${balance.toFixed(2)}</p>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+
+            } catch (error) {
+                console.error("Error fetching orders:", error);
+                ordersList.innerHTML = '<p class="text-red-500">Could not load your orders. Please refresh.</p>';
+            }
+        }
+
+        function listenAndRenderNotifications(mobile) {
+            const notificationsList = document.getElementById('notifications-list');
+            const notificationsRef = db.ref(`clientNotifications/${mobile}`).orderByChild('timestamp').limitToLast(10);
+            
+            if (notificationsListener) {
+                notificationsListener.off();
+            }
+
+            notificationsListener = notificationsRef.on('value', snapshot => {
+                const notificationsData = snapshot.val();
+                if (!notificationsData) {
+                    notificationsList.innerHTML = '<p class="text-gray-500 text-sm">You have no new notifications.</p>';
+                    return;
+                }
+                const notifications = Object.values(notificationsData).sort((a,b) => b.timestamp - a.timestamp);
+                
+                // Show a system notification for the newest message
+                if(notifications.length > 0) {
+                    const latestNotification = notifications[0];
+                    if (!latestNotification.isReadClient) { // A flag to prevent re-notifying
+                        showSystemNotification(latestNotification.title, latestNotification.message);
+                        // Mark it as shown to client to avoid repeats on minor updates
+                        const key = Object.keys(notificationsData).find(key => notificationsData[key].timestamp === latestNotification.timestamp);
+                        if(key) {
+                           db.ref(`clientNotifications/${mobile}/${key}/isReadClient`).set(true);
+                        }
+                    }
+                }
+                
+                notificationsList.innerHTML = notifications.map(n => {
+                    const icon = n.type === 'order_ready' ? '✅' : n.type.includes('payment') ? '💰' : '🔔';
+                    return `
+                    <div class="bg-blue-50 border-l-4 border-blue-400 p-3 rounded-r-md">
+                        <div class="flex items-start">
+                            <div class="text-xl mr-3">${icon}</div>
+                            <div>
+                                <p class="font-semibold text-blue-800">${n.title}</p>
+                                <p class="text-sm text-blue-700">${n.message}</p>
+                                <p class="text-xs text-blue-500 mt-1">${new Date(n.timestamp).toLocaleString()}</p>
+                            </div>
+                        </div>
+                    </div>
+                    `;
+                }).join('');
+            });
+        }
+
+        function handleLogout() {
+            sessionStorage.removeItem('clientUser');
+            if(notificationsListener) {
+                notificationsListener.off();
+                notificationsListener = null;
+            }
+            checkSession();
+        }
+
+        loginForm.addEventListener('submit', handleLogin);
+        document.getElementById('logout-button').addEventListener('click', handleLogout);
+
+        document.addEventListener('DOMContentLoaded', initializeApp);
+
+    </script>
+
+
+
+<script src="./script.js"></script></body></html>
